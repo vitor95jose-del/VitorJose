@@ -1,13 +1,13 @@
 import streamlit as st
 import json
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import os
 from streamlit_calendar import calendar
 
 # --- CONFIGURAÇÃO ---
-st.set_page_config(page_title="Minha Extensão Pessoal", layout="wide")
+st.set_page_config(page_title="Gêmeo Digital - Rotina", layout="wide")
 
-DB_FILE = "dados_vida_v3.json"
+DB_FILE = "dados_vida_v4.json"
 
 def carregar_dados():
     if os.path.exists(DB_FILE):
@@ -16,7 +16,7 @@ def carregar_dados():
     return {
         "trabalho": [], "faculdade": [], "academia": [],
         "casa": [], "financas": [], "amor_lazer": [],
-        "eventos": [] # Nova lista para o calendário
+        "eventos": []
     }
 
 def salvar_dados(dados):
@@ -26,81 +26,82 @@ def salvar_dados(dados):
 if 'meus_dados' not in st.session_state:
     st.session_state.meus_dados = carregar_dados()
 
-# --- INTERFACE ---
-st.title("🧬 Inteligência Pessoal + Agenda")
+# --- LÓGICA DE TEMPO E COLABORAÇÃO ---
+agora = datetime.now()
+hora_min = agora.strftime("%H:%M")
+dia_semana = agora.weekday()
 
-# --- CALENDÁRIO (VISÃO GERAL) ---
-with st.expander("📅 MINHA AGENDA COMPLETA", expanded=False):
-    eventos_formatados = []
-    for ev in st.session_state.meus_dados["eventos"]:
-        eventos_formatados.append({
-            "title": ev["tarefa"],
-            "start": ev["data_evento"],
-            "end": ev["data_evento"],
-            "resourceId": ev["origem"]
-        })
+st.title("🧬 Assistente de Rotina Inteligente")
+
+# --- 1. PAINEL COLABORATIVO DE SAÍDA ---
+with st.sidebar:
+    st.header("⚡ Ações Rápidas")
     
-    calendar_options = {
-        "headerToolbar": {
-            "left": "prev,next today",
-            "center": "title",
-            "right": "dayGridMonth,timeGridWeek"
-        },
-        "initialView": "dayGridMonth",
-    }
-    calendar(events=eventos_formatados, options=calendar_options)
+    # Check de Saída (Manhã)
+    if "07:00" <= hora_min <= "08:00":
+        st.warning("🚀 **Checklist de Saída:**")
+        st.checkbox("Pegou a Marmita?")
+        st.checkbox("Carregador do Notebook?")
+        st.checkbox("Roupa da Academia?")
 
-st.divider()
+    # Lembrete Especial Sábado (Busca Esposa)
+    if dia_semana == 5 and "12:50" <= hora_min <= "13:25":
+        st.error("🚗 **HORA DE BUSCAR A ESPOSA!**")
+        st.write("Saia agora para chegar às 13:20 com tranquilidade.")
 
-# --- ABAS DE VIDA ---
-abas_nomes = ["💼 Trabalho", "🎓 Faculdade", "🏋️ Academia", "🏠 Casa", "💰 Finanças", "❤️ Amor & Lazer"]
-tabs = st.tabs(abas_nomes)
-categorias = {
-    "💼 Trabalho": "trabalho", "🎓 Faculdade": "faculdade", "🏋️ Academia": "academia",
-    "🏠 Casa": "casa", "💰 Finanças": "financas", "❤️ Amor & Lazer": "amor_lazer"
-}
+    st.divider()
+    st.info(f"📅 Hoje: {agora.strftime('%d/%m/%Y')}")
+
+# --- 2. PAINEL DE PENDÊNCIAS (O que ficou para trás) ---
+st.subheader("⚠️ Pendências Urgentes")
+col_pend, col_prog = st.columns([2, 1])
+
+with col_pend:
+    for cat in ["trabalho", "faculdade", "casa"]:
+        for item in st.session_state.meus_dados[cat]:
+            # Se a tarefa foi criada há mais de 1 dia e não está feita
+            data_item = datetime.strptime(item["data_criacao"], "%d/%m/%Y")
+            if not item["feita"] and (datetime.now() - data_item).days >= 1:
+                st.write(f"🔔 **{cat.upper()}:** {item['tarefa']} (Atrasada!)")
+
+# --- 3. CALENDÁRIO E ABAS ---
+with st.expander("📅 VER MINHA AGENDA"):
+    eventos_formatados = [{"title": ev["tarefa"], "start": ev["data_evento"], "origem": ev["origem"]} for ev in st.session_state.meus_dados["eventos"]]
+    calendar(events=eventos_formatados, options={"initialView": "dayGridMonth"})
+
+tabs = st.tabs(["💼 Trabalho", "🎓 Faculdade", "🏋️ Academia", "🏠 Casa", "💰 Finanças", "❤️ Amor"])
+categorias = {"💼 Trabalho": "trabalho", "🎓 Faculdade": "faculdade", "🏋️ Academia": "academia", "🏠 Casa": "casa", "💰 Finanças": "financas", "❤️ Amor": "amor_lazer"}
 
 for tab_nome, chave in categorias.items():
     with tabs[list(categorias.keys()).index(tab_nome)]:
-        st.subheader(f"Notas de {tab_nome}")
-        
-        col1, col2, col3 = st.columns([2, 1, 1])
-        nova_nota = col1.text_input(f"O que anotar?", key=f"in_{chave}")
-        data_sel = col2.date_input("Agendar para:", value=date.today(), key=f"dt_{chave}")
-        e_evento = col2.checkbox("Enviar para o Calendário?", key=f"ev_{chave}")
-        
-        if col3.button("Salvar Registro", key=f"btn_{chave}"):
-            if nova_nota:
+        # Área de Input Simplificada
+        with st.form(key=f"form_{chave}", clear_on_submit=True):
+            col_t, col_d, col_b = st.columns([3, 1, 1])
+            txt = col_t.text_input("Nova nota/tarefa:")
+            dt = col_d.date_input("Para quando?", value=date.today())
+            enviar = col_b.form_submit_state = st.form_submit_button("Salvar")
+            
+            if enviar and txt:
                 item = {
-                    "tarefa": nova_nota, 
-                    "feita": False, 
-                    "data_criacao": datetime.now().strftime("%d/%m/%Y"),
-                    "data_evento": str(data_sel),
-                    "origem": tab_nome
+                    "tarefa": txt, "feita": False, 
+                    "data_criacao": agora.strftime("%d/%m/%Y"),
+                    "data_evento": str(dt), "origem": tab_nome
                 }
                 st.session_state.meus_dados[chave].append(item)
-                if e_evento:
+                # Se a data for diferente de hoje, vai pro calendário automaticamente
+                if dt != date.today():
                     st.session_state.meus_dados["eventos"].append(item)
-                
                 salvar_dados(st.session_state.meus_dados)
                 st.rerun()
 
-        # Listagem
-        st.write("---")
+        # Lista de Itens
         for i, item in enumerate(st.session_state.meus_dados[chave]):
             c1, c2, c3 = st.columns([0.1, 0.7, 0.2])
-            check = c1.checkbox("", value=item["feita"], key=f"ck_{chave}_{i}")
-            if check != item["feita"]:
-                st.session_state.meus_dados[chave][i]["feita"] = check
+            if c1.checkbox("", value=item["feita"], key=f"ck_{chave}_{i}"):
+                st.session_state.meus_dados[chave][i]["feita"] = True
                 salvar_dados(st.session_state.meus_dados)
-                st.rerun()
-            
-            data_str = datetime.strptime(item["data_evento"], "%Y-%m-%d").strftime("%d/%m")
-            c2.write(f"{'~~' if item['feita'] else ''}**[{data_str}]** {item['tarefa']}")
-            
+            c2.write(f"{'~~' if item['feita'] else ''}{item['tarefa']}")
             if c3.button("🗑️", key=f"del_{chave}_{i}"):
                 st.session_state.meus_dados[chave].pop(i)
-                # Remover também do calendário se for um evento
-                st.session_state.meus_dados["eventos"] = [e for e in st.session_state.meus_dados["eventos"] if e["tarefa"] != item["tarefa"]]
                 salvar_dados(st.session_state.meus_dados)
                 st.rerun()
